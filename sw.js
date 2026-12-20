@@ -1,8 +1,8 @@
 /* Cross Training v2 — mode hors-ligne (réseau d'abord, sinon cache).
  * Augmenter VERSION à chaque mise en ligne. */
-const VERSION = "crosstraining-v2-2026-11-12j";
+const VERSION = "crosstraining-v2-2026-12-20a";
 const PREFIX = "crosstraining-v2-";
-const FILES = ["./", "index.html", "app.css", "app.js", "data.js", "lib/qrcode.js", "lib/jsQR.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
+const FILES = ["./", "index.html", "app.css", "app.js", "data.js", "carnet-bridge.js", "carnet-kit.js", "lib/qrcode.js", "lib/jsQR.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",
   "img/burpees-fiche.jpg", "img/crunch-fiche.jpg", "img/dips-fiche.jpg", "img/fentes-fiche.jpg", "img/jumping-jack-fiche.jpg", "img/mountain-fiche.jpg",
   "img/planche-touches-epaule-fiche.jpg", "img/pompe-diamant-fiche.jpg", "img/pompes-fiche.jpg", "img/pont-fessier-fiche.jpg", "img/rameur-fiche.jpg",
   "img/saut-fiche.jpg", "img/squat-fiche.jpg", "img/talons-fesses-illustration.png",

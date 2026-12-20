@@ -201,7 +201,7 @@
    * État (sauvegardé à chaque action)
    * ======================================================= */
   function newSeance() {
-    return { id: uid(), startedAt: new Date().toISOString(), updatedAt: null, tests: {}, skill: null, qrShownAt: null, carnetAt: null };
+    return { id: uid(), startedAt: new Date().toISOString(), updatedAt: null, tests: {}, skill: null, qrShownAt: null, carnetAt: null, carnetDay: CarnetKit.date };
   }
   function emptyCfg() {
     var c = { selection: {}, levels: {}, objectives: {}, duration: 10 };
@@ -275,8 +275,30 @@
   function persist() {
     if (!store.active) return true;
     store.profiles[store.active].state = state;
+    sendToCarnet();
     try { localStorage.setItem(PKEY, JSON.stringify(store)); return true; }
     catch (e) { toast("⚠️ Mémoire pleine : impossible d'enregistrer.", true); return false; }
+  }
+  // Ouverte depuis le carnet EPS : la séance part dans la fiche de l'élève (ou de chaque membre du groupe).
+  function sendToCarnet() {
+    var who = state.student && state.student.carnet, se = state.seance;
+    if (!CarnetKit.on || !who || se.carnetDay !== CarnetKit.date) return;
+    var ids = EXO_ORDER.filter(function (id) { return se.tests[id]; }), details = [], badges = [], total = null;
+    if (!ids.length && !se.skill) return;
+    ids.forEach(function (id) {
+      var t = se.tests[id], p = [];
+      EX[id].levels.forEach(function (l) { if (t["n" + l.n] != null) p.push("N" + l.n + " : " + t["n" + l.n] + " rép."); });
+      details.push({ group: "Test 1 min", label: EX[id].name, value: p.join(" · ") });
+    });
+    if (se.skill) {
+      var tot = skillTotals(se.skill), done = 0, expected = 0;
+      FAMILIES.forEach(function (f) { var t = tot[f.id]; done += t.done; expected += t.expected; details.push({ group: "Skill", label: EX[t.id].name + " N" + t.level, value: t.done + " / " + t.expected + " rép." }); });
+      total = "Skill " + done + " / " + expected + " rép.";
+      badges.push(se.skill.blocks.length + " bloc" + (se.skill.blocks.length > 1 ? "s" : "") + " de 2 min");
+    }
+    if (ids.length) badges.unshift(ids.length + " exercice" + (ids.length > 1 ? "s" : "") + " testé" + (ids.length > 1 ? "s" : ""));
+    if (state.student.observer) details.push({ group: "Séance", label: "Observateur", value: state.student.observer });
+    CarnetKit.sync("ct" + se.id, [{ who: who, summary: total || "Entraînement · tests d'1 minute", badges: badges, details: details.slice(0, 40) }]);
   }
   function save() {
     state.seance.updatedAt = new Date().toISOString();
@@ -327,6 +349,7 @@
     renderIdMode();
   });
   function showIdentity(mode) {
+    if (CarnetKit.on) { CarnetKit.assign("Élève", mode === "edit" ? state.student && state.student.carnet : null); CarnetKit.assign("Observateur", null); }
     $("screen-cover").hidden = true;
     idMode = mode;
     idSpaceOk = "";
@@ -339,13 +362,15 @@
     $("id-edit-note").hidden = mode !== "edit";
     $("id-import").hidden = mode === "edit";
     $("id-submit").textContent = mode === "edit" ? "✅ Enregistrer" : "C'est parti →";
-    idGuest = has;
+    idGuest = has && !CarnetKit.on;
+    if (CarnetKit.on) $("id-mode").hidden = $("id-import").hidden = true;
     renderIdMode();
     var s = mode === "edit" ? state.student || {} : {};
     $("id-prenom").value = s.prenom || "";
     $("id-nom").value = s.nom || "";
     $("id-classe").value = s.classeSaisie || s.classe || "";
     $("id-observer").value = s.observer || "";
+    if (CarnetKit.on) $("id-classe").value = CarnetKit.className;
     updateClassePreview();
     window.scrollTo(0, 0);
   }
@@ -356,15 +381,17 @@
     var prenom = cleanPrenom($("id-prenom").value), nom = initial($("id-nom").value);
     var classeSaisie = $("id-classe").value.trim(), classe = normalizeClasse(classeSaisie);
     var observer = $("id-observer").value.trim();
+    if (CarnetKit.on && !classe) classe = "EPS";
     if (!prenom || !nom || !classe) { toast("Prénom, initiale du nom et classe sont obligatoires.", true); return; }
     $("id-prenom").value = prenom;
     // « lea dupont » tapé dans Prénom : on vérifie
-    if (/\s/.test(prenom) && idSpaceOk !== prenom) {
+    if (!CarnetKit.on && /\s/.test(prenom) && idSpaceOk !== prenom) {
       ask({ title: "✋ Vérifie ton prénom", text: "« " + prenom + " » : c'est seulement ton prénom ?", foot: "Ton nom de famille ne va pas ici : on garde juste son initiale (case « Initiale du nom »).",
         no: "Non, je corrige", yes: "Oui, c'est mon prénom", onNo: function () { $("id-prenom").focus(); } }, function () { idSpaceOk = prenom; $("id-form").requestSubmit ? $("id-form").requestSubmit() : $("id-submit").click(); });
       return;
     }
     var student = { prenom: prenom, nom: nom, classe: classe, classeSaisie: classeSaisie, observer: observer };
+    if (CarnetKit.on) student.carnet = CarnetKit.who("Élève");
     var other = findProfile(prenom, nom);
     if (idMode === "edit") {
       if (other && other.pid !== store.active) {
@@ -381,6 +408,7 @@
     }
     if (other) {
       other.st.student.classe = classe; other.st.student.classeSaisie = classeSaisie; other.st.student.observer = observer;
+      if (student.carnet) other.st.student.carnet = student.carnet;
       switchProfile(other.pid);
       toast("👋 Re-bonjour " + prenom + " : tes résultats sont là !");
       return;
@@ -2090,6 +2118,19 @@
     var owner = profileList().filter(function (p) { return !p.guest; })[0];
     if (owner) { store.active = owner.pid; state = owner.st; persist(); }
   })();
+  // Nouvelle séance dans le carnet : celle d'avant passe dans l'historique de l'élève, son catalogue est gardé.
+  if (CarnetKit.on) {
+    CarnetKit.settle();
+    var activeNow = store.active;
+    Object.keys(store.profiles).forEach(function (pid) {
+      var s = store.profiles[pid].state;
+      if (s.seance.carnetDay === CarnetKit.date) return;
+      state = s; state.run = null; archiveSeance(); state.history = state.history.slice(0, 8); state.seance = newSeance();
+    });
+    state = activeNow ? store.profiles[activeNow].state : blankState();
+    persist();
+    CarnetKit.slots([{ input: "#id-prenom", nom: "#id-nom", label: "Élève" }, { input: "#id-observer", label: "Observateur", groups: false }]);
+  }
   if (state.run) { advance(); if (state.run) keepAwake(true); }
   renderAll();
   showCover();
